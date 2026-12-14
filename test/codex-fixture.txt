@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+// Offline test double. This never forwards a prompt.
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+if (process.argv[2] === '--version') {
+  console.log('codex-cli 0.177.test')
+  process.exit(0)
+}
+assert.equal(process.argv[2], 'app-server')
+const mode = fs.readFileSync('mode', 'utf8')
+const out = data => console.log(JSON.stringify(data))
+const threadId = 'fake-thread'
+const tokens = n => ({inputTokens: 150*n, cachedInputTokens: 100*n, outputTokens: 10*n})
+let step = 0
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const {id,method,params} = JSON.parse(line)
+  const reply = result => out({id, result})
+  if (method === 'initialize') return reply({})
+  if (method === 'initialized') return
+  if (method === 'config/read') return reply({ config: { mcp_servers: { example: {} } } })
+  if (method === 'thread/start') {
+    assert.equal(params.ephemeral, true)
+    assert.equal(params.approvalPolicy, 'never')
+    assert.equal(params.config.mcp_servers.example.enabled, false)
+    assert.equal(params.cwd, process.cwd())
+    return reply({
+      thread: { id: threadId, ephemeral: true }, cwd: params.cwd, model: 'example', modelProvider: 'example',
+      approvalPolicy: 'never', reasoningEffort: 'medium',
+      sandbox: { type: 'workspaceWrite', networkAccess: mode === 'network',
+        writableRoots: [], excludeTmpdirEnvVar: true, excludeSlashTmp: true },
+    })
+  }
+  if (method === 'mcpServerStatus/list') return reply({ data: [{ runtimeStatus: mode === 'mcp' ? 'ready' : 'disabled' }] })
+  assert.equal(method, 'turn/start')
+  assert.equal(params.threadId, threadId)
+  assert.equal(process.env.DO_NOT_PASS, undefined)
+  const turnId = String(++step)
+  const notify = (method, fields) => out({method,params:{threadId,turnId,...fields}})
+  reply({turn:{id:turnId}})
+  if (mode === 'exit') process.exit(1)
+  if (mode === 'idle') return
+  if (mode === 'quota') return notify('turn/completed',{turn:{id:turnId,status:'failed',error:{message:'HTTP 429 secret payload'}}})
+  if (mode === 'missing') return notify('turn/completed',{turn:{id:turnId,status:'completed'}})
+  notify('thread/tokenUsage/updated', {threadId:'another-session', tokenUsage:{total:tokens(300)}})
+  notify('thread/tokenUsage/updated', {tokenUsage:{total:tokens(step), last:tokens(1)}})
+  if (mode === 'approval') return out({id:999,method:'item/commandExecution/requestApproval',params:{}})
+  if (mode === 'done' || step === 2) fs.writeFileSync('added.js', 'const privateCode = 8')
+  notify('item/completed', {item:{type:'agentMessage', text:mode === 'na' ? 'NOT APPLICABLE' : 'DONE'}})
+  notify('turn/completed', {turn:{id:turnId,status:'completed'}})
+})

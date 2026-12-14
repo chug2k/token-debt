@@ -1,0 +1,14 @@
+{
+  "name": "token-debt",
+  "version": "0.1.0",
+  "description": "Measure how many tokens a coding agent spends making hypothetical changes to a Git project.",
+  "license": "MIT",
+  "author": "Charles Lee",
+  "repository": "github:chug2k/token-debt",
+  "type": "module",
+  "bin": { "token-debt": "bin/token-debt.mjs" },
+  "files": ["bin", "lib", "probes.json"],
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "keywords": ["codex", "maintainability", "architecture", "technical-debt", "tokens"]
+}
